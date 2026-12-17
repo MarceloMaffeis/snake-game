@@ -2,3 +2,5 @@
 streamlit
 pandas
 numpy
+streamlit.components.v1
+pandas3d
