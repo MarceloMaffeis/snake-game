@@ -1,539 +1,750 @@
+import json
+import numpy as np
+import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-# Configuração da página para ocupar toda a largura e eliminar barras desnecessárias
 st.set_page_config(
-    page_title="Snake Pro | Mouse & Touch",
+    page_title="Snake 3D | Pandas + Streamlit",
     page_icon="🐍",
     layout="centered",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="collapsed",
 )
 
-# Estilização limpa da interface Streamlit
+# Inicializa o histórico de partidas no estado da sessão para análise com Pandas
+if "match_history" not in st.session_state:
+    st.session_state.match_history = pd.DataFrame(
+        columns=["Partida", "Placar_Final", "Velocidade_Max", "Frutas_Comidas"]
+    )
+
+# Catálogo estruturado de frutas usando Pandas DataFrame
+df_fruits = pd.DataFrame(
+    [
+        {"id": 1, "nome": "Maçã", "emoji": "🍎", "cor_base": "#ef4444", "cor_luz": "#fca5a5", "pontos": 1},
+        {"id": 2, "nome": "Banana", "emoji": "🍌", "cor_base": "#eab308", "cor_luz": "#fef08a", "pontos": 1},
+        {"id": 3, "nome": "Uva", "emoji": "🍇", "cor_base": "#a855f7", "cor_luz": "#e9d5ff", "pontos": 1},
+        {"id": 4, "nome": "Morango", "emoji": "🍓", "cor_base": "#f43f5e", "cor_luz": "#fda4af", "pontos": 1},
+        {"id": 5, "nome": "Laranja", "emoji": "🍊", "cor_base": "#f97316", "cor_luz": "#fed7aa", "pontos": 1},
+        {"id": 6, "nome": "Melancia", "emoji": "🍉", "cor_base": "#10b981", "cor_luz": "#6ee7b7", "pontos": 1},
+        {"id": 7, "nome": "Cereja", "emoji": "🍒", "cor_base": "#dc2626", "cor_luz": "#fecaca", "pontos": 1},
+        {"id": 8, "nome": "Abacaxi", "emoji": "🍍", "cor_base": "#f59e0b", "cor_luz": "#fde68a", "pontos": 1},
+    ]
+)
+
+# Matriz espacial inicial da arena 3D gerada via NumPy e convertida em Pandas
+arena_dim = {"width": 720, "depth": 720}
+grid_coords = np.linspace(0, arena_dim["width"], 13)
+df_arena_grid = pd.DataFrame({"eixo_x": grid_coords, "eixo_z": grid_coords})
+
+# Serializa o DataFrame de frutas para injeção direta no motor 3D
+fruits_json = df_fruits.to_json(orient="records")
+
 st.markdown(
     """
     <style>
         .block-container {
-            padding-top: 1.2rem;
-            padding-bottom: 1rem;
-            max-width: 760px;
+            padding-top: 1.1rem;
+            padding-bottom: 1.5rem;
+            max-width: 780px;
         }
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
         header {visibility: hidden;}
-        .game-header {
+        .title-3d {
             text-align: center;
             font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-            margin-bottom: 0.5rem;
+            margin-bottom: 0.4rem;
         }
-        .game-header h1 {
-            font-size: 1.8rem;
+        .title-3d h1 {
+            font-size: 1.85rem;
             font-weight: 800;
             margin: 0;
-            background: linear-gradient(90deg, #10b981, #3b82f6);
+            background: linear-gradient(90deg, #10b981, #38bdf8, #818cf8);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
         }
-        .game-header p {
+        .title-3d p {
             color: #94a3b8;
-            font-size: 0.9rem;
-            margin-top: 0.25rem;
+            font-size: 0.88rem;
+            margin-top: 0.2rem;
         }
     </style>
-    <div class="game-header">
-        <h1>🐍 Snake Arena</h1>
-        <p>Mova o mouse ou toque na tela para guiar a cobrinha • Evite colidir com o próprio corpo</p>
+    <div class="title-3d">
+        <h1>🐍 Snake Arena 3D</h1>
+        <p>Perspectiva 3D • Controle por Mouse ou Touch • Catálogo & Telemetria em Pandas</p>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-# Motor completo do jogo (HTML5 Canvas + CSS + JS) embutido no Streamlit
-game_html = """
+game_3d_html = f"""
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <style>
-    * {
+    * {{
         box-sizing: border-box;
         user-select: none;
         -webkit-user-select: none;
         touch-action: none;
-    }
-    body {
+    }}
+    body {{
         margin: 0;
         padding: 0;
-        background-color: transparent;
+        background: transparent;
         font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
-    }
-    #hud {
+    }}
+    #hud {{
         width: 100%;
-        max-width: 700px;
+        max-width: 720px;
         display: flex;
         justify-content: space-between;
         align-items: center;
-        background: #0f172a;
+        background: linear-gradient(180deg, #0f172a, #1e293b);
         color: #f8fafc;
         padding: 12px 20px;
         border-radius: 14px 14px 0 0;
-        border: 1px solid #1e293b;
+        border: 1px solid #334155;
         border-bottom: none;
-    }
-    .hud-box {
+    }}
+    .hud-item {{
         display: flex;
         align-items: center;
         gap: 8px;
-        font-size: 1.05rem;
         font-weight: 700;
-    }
-    .badge {
-        background: #1e293b;
+        font-size: 1rem;
+    }}
+    .pill {{
+        background: #0b1120;
+        border: 1px solid #334155;
         padding: 4px 12px;
         border-radius: 8px;
         color: #38bdf8;
         font-variant-numeric: tabular-nums;
-    }
-    #canvas-wrapper {
+    }}
+    #viewport {{
         position: relative;
         width: 100%;
-        max-width: 700px;
+        max-width: 720px;
         aspect-ratio: 4 / 3;
-        background: #0b1120;
-        border: 1px solid #1e293b;
+        background: radial-gradient(circle at 50% 25%, #1e293b 0%, #090d16 100%);
+        border: 1px solid #334155;
         border-radius: 0 0 14px 14px;
         overflow: hidden;
-        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
-    }
-    canvas {
+        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+    }}
+    canvas {{
         display: block;
         width: 100%;
         height: 100%;
         cursor: crosshair;
-    }
-    #game-over-overlay {
+    }}
+    #gameover-screen {{
         position: absolute;
         inset: 0;
-        background: rgba(11, 17, 32, 0.88);
-        backdrop-filter: blur(6px);
+        background: rgba(9, 13, 22, 0.88);
+        backdrop-filter: blur(7px);
         display: none;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         color: #f8fafc;
         text-align: center;
-        padding: 20px;
-        animation: fadeIn 0.25s ease-out;
-    }
-    @keyframes fadeIn {
-        from { opacity: 0; transform: scale(0.97); }
-        to { opacity: 1; transform: scale(1); }
-    }
-    #game-over-overlay h2 {
-        font-size: 2.2rem;
-        margin: 0 0 10px 0;
+        padding: 24px;
+        animation: popIn 0.25s ease-out;
+    }}
+    @keyframes popIn {{
+        from {{ opacity: 0; transform: scale(0.96); }}
+        to {{ opacity: 1; transform: scale(1); }}
+    }}
+    #gameover-screen h2 {{
+        font-size: 2.3rem;
+        margin: 0 0 8px 0;
         color: #f43f5e;
-        letter-spacing: 0.5px;
-    }
-    #final-score-text {
+        text-shadow: 0 4px 18px rgba(244, 63, 94, 0.45);
+    }}
+    #final-score-line {{
         font-size: 1.25rem;
         color: #cbd5e1;
-        margin-bottom: 24px;
-    }
-    #final-score-value {
+        margin-bottom: 16px;
+    }}
+    #final-score-num {{
         color: #10b981;
+        font-size: 1.7rem;
         font-weight: 800;
-        font-size: 1.6rem;
-    }
-    #restart-btn {
+    }}
+    #telemetry-summary {{
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid #334155;
+        border-radius: 10px;
+        padding: 10px 18px;
+        margin-bottom: 22px;
+        font-size: 0.92rem;
+        color: #94a3b8;
+    }}
+    #restart-btn {{
         background: linear-gradient(135deg, #10b981, #059669);
         color: #ffffff;
         border: none;
-        padding: 14px 32px;
+        padding: 14px 34px;
         font-size: 1.1rem;
         font-weight: 700;
         border-radius: 10px;
         cursor: pointer;
-        box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4);
+        box-shadow: 0 8px 22px rgba(16, 185, 129, 0.4);
         transition: transform 0.15s ease, box-shadow 0.15s ease;
-    }
-    #restart-btn:hover {
+    }}
+    #restart-btn:hover {{
         transform: translateY(-2px);
-        box-shadow: 0 8px 25px rgba(16, 185, 129, 0.55);
-    }
-    #restart-btn:active {
-        transform: translateY(0);
-    }
+        box-shadow: 0 10px 28px rgba(16, 185, 129, 0.6);
+    }}
 </style>
 </head>
 <body>
 
 <div id="hud">
-    <div class="hud-box">
+    <div class="hud-item">
         <span>Placar:</span>
-        <span id="score-display" class="badge">0</span>
+        <span id="hud-score" class="pill">0</span>
     </div>
-    <div class="hud-box">
-        <span>Fruta:</span>
-        <span id="fruit-display" class="badge">🍎</span>
+    <div class="hud-item">
+        <span>Alvo 3D:</span>
+        <span id="hud-fruit" class="pill">🍎 Maçã</span>
     </div>
-    <div class="hud-box">
+    <div class="hud-item">
         <span>Velocidade:</span>
-        <span id="speed-display" class="badge">1.0x</span>
+        <span id="hud-speed" class="pill">1.0x</span>
     </div>
 </div>
 
-<div id="canvas-wrapper">
-    <canvas id="gameCanvas" width="700" height="525"></canvas>
-    <div id="game-over-overlay">
+<div id="viewport">
+    <canvas id="canvas3d" width="720" height="540"></canvas>
+    <div id="gameover-screen">
         <h2>Fim de Jogo!</h2>
-        <div id="final-score-text">
-            Placar Final: <span id="final-score-value">0</span>
+        <div id="final-score-line">
+            Placar Final: <span id="final-score-num">0</span>
         </div>
+        <div id="telemetry-summary"></div>
         <button id="restart-btn" type="button">🔄 Reiniciar Jogo</button>
     </div>
 </div>
 
 <script>
-(() => {
-    const canvas = document.getElementById("gameCanvas");
+(() => {{
+    // Dados injetados diretamente do Pandas DataFrame
+    const FRUITS_DF = {fruits_json};
+    const WORLD_SIZE = {arena_dim["width"]};
+
+    const canvas = document.getElementById("canvas3d");
     const ctx = canvas.getContext("2d");
 
-    const scoreDisplay = document.getElementById("score-display");
-    const fruitDisplay = document.getElementById("fruit-display");
-    const speedDisplay = document.getElementById("speed-display");
-    const overlay = document.getElementById("game-over-overlay");
-    const finalScoreValue = document.getElementById("final-score-value");
+    const hudScore = document.getElementById("hud-score");
+    const hudFruit = document.getElementById("hud-fruit");
+    const hudSpeed = document.getElementById("hud-speed");
+    const gameOverScreen = document.getElementById("gameover-screen");
+    const finalScoreNum = document.getElementById("final-score-num");
+    const telemetrySummary = document.getElementById("telemetry-summary");
     const restartBtn = document.getElementById("restart-btn");
 
-    // Catálogo de frutas que alternam a cada captura
-    const FRUITS = ["🍎", "🍌", "🍇", "🍓", "🍊", "🍉", "🍒", "🍍"];
+    // Parâmetros de física e projeção 3D
+    const INITIAL_SPEED = 2.2;
+    const SPEED_STEP = 0.17;
+    const MAX_SPEED = 7.4;
+    const SEGMENT_SPACING = 6;
+    const INITIAL_LENGTH = 15;
+    const GROWTH_STEP = 6;
+    const HEAD_RADIUS = 12;
+    const FRUIT_RADIUS = 14;
 
-    // Parâmetros de física e jogabilidade
-    const INITIAL_SPEED = 2.1;       // Velocidade inicial bem suave
-    const SPEED_INCREMENT = 0.16;    // Aumento gradual de velocidade por fruta
-    const MAX_SPEED = 7.2;
-    const SEGMENT_SPACING = 6;       // Distância em pixels entre os nós do corpo
-    const INITIAL_SEGMENTS = 14;     // Tamanho inicial da cobra
-    const GROWTH_PER_FRUIT = 6;      // Quantos segmentos cresce por fruta
-    const HEAD_RADIUS = 10;
-    const FRUIT_RADIUS = 15;
+    // Câmera 3D em perspectiva inclinada
+    const CAMERA = {{
+        fov: 620,
+        pitch: 0.72,       // Inclinação do plano XZ
+        camHeight: 430,    // Altura da câmera acima do tabuleiro
+        camBack: 460       // Recuo no eixo Z
+    }};
 
     let score = 0;
     let speed = INITIAL_SPEED;
     let angle = 0;
     let targetAngle = 0;
-    let head = { x: canvas.width / 2, y: canvas.height / 2 };
+    let head = {{ x: WORLD_SIZE / 2, z: WORLD_SIZE / 2 }};
     let path = [];
-    let bodyLength = INITIAL_SEGMENTS;
-    let fruit = { x: 0, y: 0, icon: FRUITS[0], pulse: 0 };
+    let bodyLength = INITIAL_LENGTH;
+    let currentFruit = FRUITS_DF[0];
+    let fruitPos = {{ x: 0, z: 0, bobPhase: 0 }};
     let pointerActive = false;
-    let pointerPos = { x: canvas.width / 2 + 100, y: canvas.height / 2 };
+    let pointerWorld = {{ x: WORLD_SIZE / 2 + 120, z: WORLD_SIZE / 2 }};
     let isGameOver = false;
-    let animationFrameId = null;
+    let animId = null;
+    let capturedLog = [];
 
-    function spawnFruit() {
-        const margin = 45;
-        let nextIcon = FRUITS[Math.floor(Math.random() * FRUITS.length)];
-        // Garante troca visual de fruta sempre que possível
-        if (FRUITS.length > 1 && nextIcon === fruit.icon) {
-            const idx = (FRUITS.indexOf(fruit.icon) + 1) % FRUITS.length;
-            nextIcon = FRUITS[idx];
-        }
+    // Projeta coordenadas 3D do mundo (x, y_altura, z) para tela 2D (sx, sy, scale)
+    function project3D(wx, wy, wz) {{
+        const cx = wx - WORLD_SIZE / 2;
+        const cz = wz - WORLD_SIZE / 2;
 
-        let valid = false;
-        let fx = margin;
-        let fy = margin;
+        // Rotação pelo ângulo pitch da câmera
+        const cosP = Math.cos(CAMERA.pitch);
+        const sinP = Math.sin(CAMERA.pitch);
 
-        // Evita nascer exatamente em cima da cabeça da cobra
-        for (let attempts = 0; attempts < 30 && !valid; attempts++) {
-            fx = margin + Math.random() * (canvas.width - margin * 2);
-            fy = margin + Math.random() * (canvas.height - margin * 2);
-            const dist = Math.hypot(fx - head.x, fy - head.y);
-            if (dist > 80) valid = true;
-        }
+        const ry = (wy - CAMERA.camHeight) * cosP - (cz + CAMERA.camBack) * sinP;
+        const rz = (wy - CAMERA.camHeight) * sinP + (cz + CAMERA.camBack) * cosP;
 
-        fruit = { x: fx, y: fy, icon: nextIcon, pulse: 0 };
-        fruitDisplay.textContent = fruit.icon;
-    }
+        const depth = Math.max(80, rz + 520);
+        const scale = CAMERA.fov / depth;
 
-    function updateHUD() {
-        scoreDisplay.textContent = score;
-        const speedMultiplier = (speed / INITIAL_SPEED).toFixed(1);
-        speedDisplay.textContent = `${speedMultiplier}x`;
-    }
+        const sx = canvas.width / 2 + cx * scale;
+        const sy = canvas.height * 0.44 - ry * scale;
 
-    function resetGame() {
+        return {{ x: sx, y: sy, scale: scale, depth: depth }};
+    }}
+
+    // Projeção inversa aproximada: converte clique/toque 2D da tela para coordenadas (x, z) no piso 3D (y = 0)
+    function screenToWorldFloor(sx, sy) {{
+        let bestX = WORLD_SIZE / 2;
+        let bestZ = WORLD_SIZE / 2;
+        let minErr = Infinity;
+
+        // Busca em malha grossa seguida de refinamento fino para precisão sub-pixel
+        for (let x = 0; x <= WORLD_SIZE; x += 24) {{
+            for (let z = 0; z <= WORLD_SIZE; z += 24) {{
+                const p = project3D(x, 0, z);
+                const err = (p.x - sx) ** 2 + (p.y - sy) ** 2;
+                if (err < minErr) {{
+                    minErr = err;
+                    bestX = x;
+                    bestZ = z;
+                }}
+            }}
+        }}
+        for (let x = bestX - 24; x <= bestX + 24; x += 3) {{
+            for (let z = bestZ - 24; z <= bestZ + 24; z += 3) {{
+                const p = project3D(x, 0, z);
+                const err = (p.x - sx) ** 2 + (p.y - sy) ** 2;
+                if (err < minErr) {{
+                    minErr = err;
+                    bestX = x;
+                    bestZ = z;
+                }}
+            }}
+        }}
+        return {{
+            x: Math.max(0, Math.min(WORLD_SIZE, bestX)),
+            z: Math.max(0, Math.min(WORLD_SIZE, bestZ))
+        }};
+    }}
+
+    function spawnFruit() {{
+        const margin = 55;
+        let next = FRUITS_DF[Math.floor(Math.random() * FRUITS_DF.length)];
+        if (FRUITS_DF.length > 1 && next.id === currentFruit.id) {{
+            const nextIdx = (FRUITS_DF.findIndex(f => f.id === currentFruit.id) + 1) % FRUITS_DF.length;
+            next = FRUITS_DF[nextIdx];
+        }}
+        currentFruit = next;
+
+        let fx = margin, fz = margin;
+        for (let i = 0; i < 30; i++) {{
+            fx = margin + Math.random() * (WORLD_SIZE - margin * 2);
+            fz = margin + Math.random() * (WORLD_SIZE - margin * 2);
+            if (Math.hypot(fx - head.x, fz - head.z) > 90) break;
+        }}
+        fruitPos = {{ x: fx, z: fz, bobPhase: 0 }};
+        hudFruit.textContent = `${{currentFruit.emoji}} ${{currentFruit.nome}}`;
+    }}
+
+    function updateHUD() {{
+        hudScore.textContent = score;
+        hudSpeed.textContent = `${{(speed / INITIAL_SPEED).toFixed(1)}}x`;
+    }}
+
+    function resetGame() {{
         score = 0;
         speed = INITIAL_SPEED;
         angle = 0;
         targetAngle = 0;
-        head = { x: canvas.width / 2, y: canvas.height / 2 };
-        bodyLength = INITIAL_SEGMENTS;
+        head = {{ x: WORLD_SIZE / 2, z: WORLD_SIZE / 2 }};
+        bodyLength = INITIAL_LENGTH;
         isGameOver = false;
         pointerActive = false;
+        capturedLog = [];
 
-        // Preenche o histórico inicial do corpo alinhado à esquerda da cabeça
         path = [];
-        const totalHistory = bodyLength * SEGMENT_SPACING + 20;
-        for (let i = 0; i < totalHistory; i++) {
-            path.push({ x: head.x - i, y: head.y });
-        }
+        const totalHist = bodyLength * SEGMENT_SPACING + 25;
+        for (let i = 0; i < totalHist; i++) {{
+            path.push({{ x: head.x - i, z: head.z }});
+        }}
 
-        overlay.style.display = "none";
+        gameOverScreen.style.display = "none";
         spawnFruit();
         updateHUD();
 
-        if (animationFrameId) cancelAnimationFrame(animationFrameId);
+        if (animId) cancelAnimationFrame(animId);
         loop();
-    }
+    }}
 
-    function triggerGameOver() {
+    function triggerGameOver() {{
         isGameOver = true;
-        finalScoreValue.textContent = score;
-        overlay.style.display = "flex";
-    }
+        finalScoreNum.textContent = score;
+        const speedMax = (speed / INITIAL_SPEED).toFixed(1);
+        const lastFruit = capturedLog.length > 0 ? capturedLog[capturedLog.length - 1] : "Nenhuma";
+        telemetrySummary.innerHTML = `
+            Frutas capturadas: <strong>${{score}}</strong> &nbsp;|&nbsp;
+            Velocidade atingida: <strong>${{speedMax}}x</strong> &nbsp;|&nbsp;
+            Última fruta: <strong>${{lastFruit}}</strong>
+        `;
+        gameOverScreen.style.display = "flex";
+    }}
 
-    // Conversão precisa de coordenadas de tela (mouse/touch) para resolução interna do Canvas
-    function updatePointerFromEvent(clientX, clientY) {
+    function handlePointer(clientX, clientY) {{
         const rect = canvas.getBoundingClientRect();
-        const scaleX = canvas.width / rect.width;
-        const scaleY = canvas.height / rect.height;
-        pointerPos.x = (clientX - rect.left) * scaleX;
-        pointerPos.y = (clientY - rect.top) * scaleY;
+        const sx = (clientX - rect.left) * (canvas.width / rect.width);
+        const sy = (clientY - rect.top) * (canvas.height / rect.height);
+        pointerWorld = screenToWorldFloor(sx, sy);
         pointerActive = true;
-    }
+    }}
 
-    canvas.addEventListener("mousemove", (e) => {
-        if (!isGameOver) updatePointerFromEvent(e.clientX, e.clientY);
-    });
+    canvas.addEventListener("mousemove", (e) => {{
+        if (!isGameOver) handlePointer(e.clientX, e.clientY);
+    }});
 
-    canvas.addEventListener("touchstart", (e) => {
-        if (!isGameOver && e.touches.length > 0) {
+    canvas.addEventListener("touchstart", (e) => {{
+        if (!isGameOver && e.touches.length > 0) {{
             e.preventDefault();
-            updatePointerFromEvent(e.touches[0].clientX, e.touches[0].clientY);
-        }
-    }, { passive: false });
+            handlePointer(e.touches[0].clientX, e.touches[0].clientY);
+        }}
+    }}, {{ passive: false }});
 
-    canvas.addEventListener("touchmove", (e) => {
-        if (!isGameOver && e.touches.length > 0) {
+    canvas.addEventListener("touchmove", (e) => {{
+        if (!isGameOver && e.touches.length > 0) {{
             e.preventDefault();
-            updatePointerFromEvent(e.touches[0].clientX, e.touches[0].clientY);
-        }
-    }, { passive: false });
+            handlePointer(e.touches[0].clientX, e.touches[0].clientY);
+        }}
+    }}, {{ passive: false }});
 
     restartBtn.addEventListener("click", resetGame);
 
-    function normalizeAngle(a) {
+    function normalizeAngle(a) {{
         while (a > Math.PI) a -= Math.PI * 2;
         while (a < -Math.PI) a += Math.PI * 2;
         return a;
-    }
+    }}
 
-    function update() {
+    function update() {{
         if (isGameOver) return;
 
-        // Calcula direção em relação ao cursor do mouse ou dedo na tela
-        if (pointerActive) {
-            const dx = pointerPos.x - head.x;
-            const dy = pointerPos.y - head.y;
-            if (Math.hypot(dx, dy) > 8) {
-                targetAngle = Math.atan2(dy, dx);
-            }
-        }
+        if (pointerActive) {{
+            const dx = pointerWorld.x - head.x;
+            const dz = pointerWorld.z - head.z;
+            if (Math.hypot(dx, dz) > 10) {{
+                targetAngle = Math.atan2(dz, dx);
+            }}
+        }}
 
-        // Rotação suave com limite de curvatura realista (evita giro instantâneo de 180° que causaria autocolisão acidental)
         const diff = normalizeAngle(targetAngle - angle);
-        const turnSpeed = 0.085 + (speed * 0.008);
-        if (Math.abs(diff) < turnSpeed) {
+        const turnSpeed = 0.088 + speed * 0.008;
+        if (Math.abs(diff) < turnSpeed) {{
             angle = targetAngle;
-        } else {
+        }} else {{
             angle += Math.sign(diff) * turnSpeed;
-        }
+        }}
         angle = normalizeAngle(angle);
 
-        // Movimenta a cabeça
-        let nextX = head.x + Math.cos(angle) * speed;
-        let nextY = head.y + Math.sin(angle) * speed;
+        let nx = head.x + Math.cos(angle) * speed;
+        let nz = head.z + Math.sin(angle) * speed;
 
-        // Tela aberta sem obstáculos: atravessa as bordas suavemente (wrap-around)
-        let wrapped = false;
-        if (nextX < 0) { nextX += canvas.width; wrapped = true; }
-        else if (nextX > canvas.width) { nextX -= canvas.width; wrapped = true; }
+        // Tela aberta sem obstáculos: wrap-around contínuo nas bordas 3D
+        if (nx < 0) nx += WORLD_SIZE;
+        else if (nx > WORLD_SIZE) nx -= WORLD_SIZE;
 
-        if (nextY < 0) { nextY += canvas.height; wrapped = true; }
-        else if (nextY > canvas.height) { nextY -= canvas.height; wrapped = true; }
+        if (nz < 0) nz += WORLD_SIZE;
+        else if (nz > WORLD_SIZE) nz -= WORLD_SIZE;
 
-        head = { x: nextX, y: nextY, wrapped: wrapped };
-        path.unshift({ ...head });
+        head = {{ x: nx, z: nz }};
+        path.unshift({{ ...head }});
 
-        // Limita o array de trajetória ao tamanho atual da cobra
-        const maxHistory = (bodyLength + 5) * SEGMENT_SPACING;
-        if (path.length > maxHistory) {
-            path.length = maxHistory;
-        }
+        const maxHist = (bodyLength + 5) * SEGMENT_SPACING;
+        if (path.length > maxHist) path.length = maxHist;
 
-        // Verifica colisão com a fruta
-        const distFruit = Math.hypot(head.x - fruit.x, head.y - fruit.y);
-        if (distFruit < HEAD_RADIUS + FRUIT_RADIUS) {
-            score += 1;
-            bodyLength += GROWTH_PER_FRUIT;
-            speed = Math.min(MAX_SPEED, speed + SPEED_INCREMENT);
+        // Coleta de fruta
+        if (Math.hypot(head.x - fruitPos.x, head.z - fruitPos.z) < HEAD_RADIUS + FRUIT_RADIUS) {{
+            score += currentFruit.pontos;
+            capturedLog.push(`${{currentFruit.emoji}} ${{currentFruit.nome}}`);
+            bodyLength += GROWTH_STEP;
+            speed = Math.min(MAX_SPEED, speed + SPEED_STEP);
             spawnFruit();
             updateHUD();
-        }
+        }}
 
-        // Verifica autocolisão (cabeça tocando nos segmentos posteriores do próprio corpo)
-        // Ignora os primeiros 18 índices para não detectar o próprio pescoço
+        // Autocolisão
         const safeOffset = 22;
-        for (let i = safeOffset; i < bodyLength; i++) {
-            const pathIndex = i * SEGMENT_SPACING;
-            if (pathIndex >= path.length) break;
-
-            const seg = path[pathIndex];
-            const distSelf = Math.hypot(head.x - seg.x, head.y - seg.y);
-            if (distSelf < HEAD_RADIUS * 1.35) {
+        for (let i = safeOffset; i < bodyLength; i++) {{
+            const idx = i * SEGMENT_SPACING;
+            if (idx >= path.length) break;
+            const seg = path[idx];
+            if (Math.hypot(head.x - seg.x, head.z - seg.z) < HEAD_RADIUS * 1.32) {{
                 triggerGameOver();
                 return;
-            }
-        }
+            }}
+        }}
 
-        fruit.pulse += 0.08;
-    }
+        fruitPos.bobPhase += 0.08;
+    }}
 
-    function drawGrid() {
-        ctx.strokeStyle = "rgba(30, 41, 59, 0.45)";
-        ctx.lineWidth = 1;
-        const step = 35;
+    function drawFloor3D() {{
+        const corners = [
+            project3D(0, 0, 0),
+            project3D(WORLD_SIZE, 0, 0),
+            project3D(WORLD_SIZE, 0, WORLD_SIZE),
+            project3D(0, 0, WORLD_SIZE)
+        ];
 
-        for (let x = 0; x <= canvas.width; x += step) {
-            ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, canvas.height);
-            ctx.stroke();
-        }
-        for (let y = 0; y <= canvas.height; y += step) {
-            ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(canvas.width, y);
-            ctx.stroke();
-        }
-    }
-
-    function drawPointerGuide() {
-        if (!pointerActive || isGameOver) return;
+        // Plataforma 3D com espessura visual
         ctx.save();
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
-        ctx.setLineDash([4, 4]);
-        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(head.x, head.y);
-        // Só desenha guia se não estiver atravessando a borda
-        if (Math.hypot(pointerPos.x - head.x, pointerPos.y - head.y) < 350) {
-            ctx.lineTo(pointerPos.x, pointerPos.y);
+        ctx.moveTo(corners[0].x, corners[0].y);
+        for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y);
+        ctx.closePath();
+
+        const floorGrad = ctx.createLinearGradient(0, corners[3].y, 0, corners[0].y);
+        floorGrad.addColorStop(0, "#0b1221");
+        floorGrad.addColorStop(1, "#131e36");
+        ctx.fillStyle = floorGrad;
+        ctx.fill();
+
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Grade espacial 3D
+        const step = WORLD_SIZE / 12;
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+        ctx.lineWidth = 1;
+        for (let i = 1; i < 12; i++) {{
+            const pos = i * step;
+            const p1 = project3D(pos, 0, 0);
+            const p2 = project3D(pos, 0, WORLD_SIZE);
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
             ctx.stroke();
-        }
+
+            const p3 = project3D(0, 0, pos);
+            const p4 = project3D(WORLD_SIZE, 0, pos);
+            ctx.beginPath();
+            ctx.moveTo(p3.x, p3.y);
+            ctx.lineTo(p4.x, p4.y);
+            ctx.stroke();
+        }}
+        ctx.restore();
+    }}
+
+    function drawPointerTarget3D() {{
+        if (!pointerActive || isGameOver) return;
+        const p = project3D(pointerWorld.x, 0, pointerWorld.z);
+        const h = project3D(head.x, 6, head.z);
+
+        ctx.save();
+        if (Math.hypot(pointerWorld.x - head.x, pointerWorld.z - head.z) < 420) {{
+            ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+            ctx.setLineDash([5, 5]);
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(h.x, h.y);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+        }}
 
         ctx.setLineDash([]);
-        ctx.fillStyle = "rgba(56, 189, 248, 0.35)";
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(pointerPos.x, pointerPos.y, 5, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.ellipse(p.x, p.y, 11 * p.scale, 6 * p.scale, 0, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.restore();
-    }
+    }}
 
-    function drawFruit() {
-        const scale = 1 + Math.sin(fruit.pulse) * 0.1;
+    function drawSphere3D(wx, wy, wz, radius, baseColor, lightColor, isHead = false) {{
+        // 1. Sombra projetada no chão (y = 0)
+        const shadowProj = project3D(wx, 0, wz);
+        const sRad = radius * shadowProj.scale;
         ctx.save();
-        ctx.translate(fruit.x, fruit.y);
-
-        // Aura luminosa sob a fruta
-        const gradient = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
-        gradient.addColorStop(0, "rgba(250, 204, 21, 0.35)");
-        gradient.addColorStop(1, "rgba(250, 204, 21, 0)");
-        ctx.fillStyle = gradient;
+        ctx.fillStyle = "rgba(2, 6, 23, 0.48)";
         ctx.beginPath();
-        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.ellipse(shadowProj.x, shadowProj.y + 3 * shadowProj.scale, sRad * 1.05, sRad * 0.58, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // 2. Esfera 3D elevada em wy
+        const proj = project3D(wx, wy, wz);
+        const r = Math.max(4, radius * proj.scale);
+
+        ctx.save();
+        const grad = ctx.createRadialGradient(
+            proj.x - r * 0.32, proj.y - r * 0.35, r * 0.1,
+            proj.x, proj.y, r
+        );
+        grad.addColorStop(0, lightColor);
+        grad.addColorStop(0.55, baseColor);
+        grad.addColorStop(1, "#064e3b");
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(proj.x, proj.y, r, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.scale(scale, scale);
-        ctx.font = "26px Arial";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(fruit.icon, 0, 2);
-        ctx.restore();
-    }
+        // Olhos 3D na cabeça
+        if (isHead) {{
+            const eyeDist = radius * 0.52;
+            const eyeSide = radius * 0.45;
+            const ex1 = wx + Math.cos(angle) * eyeDist - Math.sin(angle) * eyeSide;
+            const ez1 = wz + Math.sin(angle) * eyeDist + Math.cos(angle) * eyeSide;
+            const ex2 = wx + Math.cos(angle) * eyeDist + Math.sin(angle) * eyeSide;
+            const ez2 = wz + Math.sin(angle) * eyeDist - Math.cos(angle) * eyeSide;
 
-    function drawSnake() {
-        // Desenha da cauda para a cabeça para sobreposição visual correta
-        for (let i = bodyLength - 1; i >= 0; i--) {
-            const pathIndex = i * SEGMENT_SPACING;
-            if (pathIndex >= path.length) continue;
+            const ep1 = project3D(ex1, wy + radius * 0.35, ez1);
+            const ep2 = project3D(ex2, wy + radius * 0.35, ez2);
+            const er = Math.max(2, 3.2 * proj.scale);
 
-            const pt = path[pathIndex];
-            const ratio = 1 - (i / bodyLength);
-            const radius = Math.max(5.5, HEAD_RADIUS * (0.55 + 0.45 * ratio));
-
+            ctx.fillStyle = "#ffffff";
             ctx.beginPath();
-            ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
-
-            if (i === 0) {
-                ctx.fillStyle = "#34d399";
-            } else {
-                // Gradiente vibrante ao longo do corpo
-                const hue = 152 + (i * 1.4) % 45;
-                ctx.fillStyle = `hsl(${hue}, 78%, 46%)`;
-            }
+            ctx.arc(ep1.x, ep1.y, er, 0, Math.PI * 2);
+            ctx.arc(ep2.x, ep2.y, er, 0, Math.PI * 2);
             ctx.fill();
-        }
 
-        // Olhos na cabeça direcionados para o ângulo de movimento
-        ctx.save();
-        ctx.translate(head.x, head.y);
-        ctx.rotate(angle);
-
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.arc(4, -4.5, 3.2, 0, Math.PI * 2);
-        ctx.arc(4, 4.5, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = "#0f172a";
-        ctx.beginPath();
-        ctx.arc(5, -4.5, 1.6, 0, Math.PI * 2);
-        ctx.arc(5, 4.5, 1.6, 0, Math.PI * 2);
-        ctx.fill();
+            ctx.fillStyle = "#090d16";
+            ctx.beginPath();
+            ctx.arc(ep1.x, ep1.y, er * 0.52, 0, Math.PI * 2);
+            ctx.arc(ep2.x, ep2.y, er * 0.52, 0, Math.PI * 2);
+            ctx.fill();
+        }}
         ctx.restore();
-    }
+    }}
 
-    function draw() {
+    function renderScene() {{
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        drawGrid();
-        drawPointerGuide();
-        drawFruit();
-        drawSnake();
-    }
+        drawFloor3D();
+        drawPointerTarget3D();
 
-    function loop() {
+        // Lista de objetos 3D ordenados pelo algoritmo do pintor (profundidade Z)
+        const renderQueue = [];
+
+        // Adiciona fruta flutuante 3D
+        const floatY = 16 + Math.sin(fruitPos.bobPhase) * 5;
+        const fruitProj = project3D(fruitPos.x, floatY, fruitPos.z);
+        renderQueue.push({{
+            type: "fruit",
+            depth: fruitProj.depth,
+            wx: fruitPos.x,
+            wy: floatY,
+            wz: fruitPos.z,
+            proj: fruitProj
+        }});
+
+        // Adiciona segmentos da cobrinha
+        for (let i = 0; i < bodyLength; i++) {{
+            const idx = i * SEGMENT_SPACING;
+            if (idx >= path.length) break;
+            const pt = path[idx];
+            const ratio = 1 - (i / bodyLength);
+            const radius = Math.max(6, HEAD_RADIUS * (0.55 + 0.45 * ratio));
+            const wy = radius * 0.9 + Math.sin(i * 0.35 + fruitPos.bobPhase) * 1.4;
+            const proj = project3D(pt.x, wy, pt.z);
+
+            renderQueue.push({{
+                type: "snake",
+                index: i,
+                depth: proj.depth,
+                wx: pt.x,
+                wy: wy,
+                wz: pt.z,
+                radius: radius
+            }});
+        }}
+
+        // Ordena do mais distante (maior depth) para o mais próximo da câmera
+        renderQueue.sort((a, b) => b.depth - a.depth);
+
+        for (const item of renderQueue) {{
+            if (item.type === "fruit") {{
+                // Sombra da fruta no piso
+                const sh = project3D(item.wx, 0, item.wz);
+                const sr = FRUIT_RADIUS * sh.scale;
+                ctx.save();
+                ctx.fillStyle = "rgba(2, 6, 23, 0.5)";
+                ctx.beginPath();
+                ctx.ellipse(sh.x, sh.y, sr * 1.1, sr * 0.6, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Esfera 3D da fruta
+                const r = Math.max(8, FRUIT_RADIUS * item.proj.scale);
+                const fGrad = ctx.createRadialGradient(
+                    item.proj.x - r * 0.35, item.proj.y - r * 0.35, r * 0.1,
+                    item.proj.x, item.proj.y, r
+                );
+                fGrad.addColorStop(0, currentFruit.cor_luz);
+                fGrad.addColorStop(0.55, currentFruit.cor_base);
+                fGrad.addColorStop(1, "#1e1b4b");
+
+                ctx.fillStyle = fGrad;
+                ctx.beginPath();
+                ctx.arc(item.proj.x, item.proj.y, r, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Ícone da fruta centralizado
+                ctx.font = `${{Math.round(r * 1.35)}}px Arial`;
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(currentFruit.emoji, item.proj.x, item.proj.y + 1);
+                ctx.restore();
+            }} else {{
+                const isHead = item.index === 0;
+                const base = isHead ? "#10b981" : "#059669";
+                const light = isHead ? "#a7f3d0" : "#6ee7b7";
+                drawSphere3D(item.wx, item.wy, item.wz, item.radius, base, light, isHead);
+            }}
+        }}
+    }}
+
+    function loop() {{
         update();
-        draw();
-        if (!isGameOver) {
-            animationFrameId = requestAnimationFrame(loop);
-        }
-    }
+        renderScene();
+        if (!isGameOver) {{
+            animId = requestAnimationFrame(loop);
+        }}
+    }}
 
-    // Inicia o jogo automaticamente
     resetGame();
-})();
+}})();
 </script>
 </body>
 </html>
 """
 
-# Renderiza o jogo na página Streamlit
-components.html(game_html, height=620, scrolling=False)
+components.html(game_3d_html, height=635, scrolling=False)
+
+# Painel interativo de dados gerenciado diretamente pelo Pandas
+with st.expander("📊 Tabela de Frutas & Parâmetros 3D (Pandas DataFrame)", expanded=False):
+    col1, col2 = st.columns([2, 1])
+    with col1:
+        st.dataframe(
+            df_fruits[["id", "emoji", "nome", "pontos", "cor_base"]],
+            use_container_width=True,
+            hide_index=True,
+        )
+    with col2:
+        st.metric("Dimensão Arena 3D", f"{arena_dim['width']} × {arena_dim['depth']}")
+        st.metric("Tipos de Frutas", len(df_fruits))
+        csv_data = df_fruits.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            label="⬇️ Baixar Catálogo (CSV)",
+            data=csv_data,
+            file_name="catalogo_frutas_snake3d.csv",
+            mime="text/csv",
+        )
