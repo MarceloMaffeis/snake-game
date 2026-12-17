@@ -1,2 +1,4 @@
 # Bibliotecas Python
 streamlit
+pandas
+numpy
